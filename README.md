@@ -48,3 +48,6 @@ The CSV auto-load needs a public repository.
 - Rows created before the current version lack 24h rain, gust, visibility and weather code, and their `rain_mm` is a 15-minute, non-convective value.
 
 Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
+
+Live Dashboard: https://aldianramadhan.github.io/mining-weather-etl/
+
