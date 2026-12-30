@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mining Weather & Operational Status BI Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5"></script>
+  <style>
+    body {
+      background-color: #0b0f19;
+      color: #f1f5f9;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    .card {
+      background-color: #111827;
+      border: 1px solid #1f2937;
+    }
+  </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+  <div class="max-w-7xl mx-auto space-y-6">
+
+    <!-- Header -->
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-gray-800 pb-5">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 text-xs font-semibold rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
+            OPEN-PIT BI
+          </span>
+          <span class="text-xs text-gray-400" id="lastUpdated">Last sync: Not fetched yet</span>
+        </div>
+        <h1 class="text-2xl md:text-3xl font-bold tracking-tight mt-1 text-white">
+          Mining Weather & Operational Status
+        </h1>
+        <p class="text-sm text-gray-400">
+          Automated ETL Monitoring Dashboard — Kaltim Pit A, Sulawesi Pit B, & Kalsel Pit C
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="fetchLiveBtn"
+          class="px-4 py-2 text-sm font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition flex items-center gap-2">
+          <span>Fetch Live Open-Meteo API</span>
+        </button>
+
+        <label class="px-4 py-2 text-sm font-medium rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 cursor-pointer transition">
+          Upload CSV
+          <input type="file" id="csvUpload" accept=".csv" class="hidden" />
+        </label>
+
+        <button id="exportCsvBtn"
+          class="px-4 py-2 text-sm font-medium rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 transition">
+          Export CSV
+        </button>
+      </div>
+    </header>
+
+    <!-- KPI Summary -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="card rounded-xl p-5">
+        <p class="text-xs uppercase tracking-wider text-gray-400">Site Readiness</p>
+        <p class="text-2xl font-bold text-white mt-2" id="kpiReadiness">-- / 3</p>
+        <p class="text-xs text-emerald-400 mt-1" id="kpiReadinessSub">Sites in SAFE operation</p>
+      </div>
+      <div class="card rounded-xl p-5">
+        <p class="text-xs uppercase tracking-wider text-gray-400">Avg Rainfall</p>
+        <p class="text-2xl font-bold text-white mt-2" id="kpiAvgRain">0.0 mm</p>
+        <p class="text-xs text-gray-400 mt-1">Across all active records</p>
+      </div>
+      <div class="card rounded-xl p-5">
+        <p class="text-xs uppercase tracking-wider text-gray-400">Peak Wind Speed</p>
+        <p class="text-2xl font-bold text-white mt-2" id="kpiMaxWind">0.0 km/h</p>
+        <p class="text-xs text-gray-400 mt-1">CAUTION: wind 30 / gust 40 km/h</p>
+      </div>
+      <div class="card rounded-xl p-5">
+        <p class="text-xs uppercase tracking-wider text-gray-400">Total Records</p>
+        <p class="text-2xl font-bold text-white mt-2" id="kpiTotalRecords">0</p>
+        <p class="text-xs text-gray-400 mt-1">Loaded from API / CSV</p>
+      </div>
+    </section>
+
+    <!-- Site Status Cards -->
+    <section>
+      <h2 class="text-sm font-semibold uppercase tracking-wider text-gray-400 mb-3">Latest Site Status</h2>
+      <div id="siteCards" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Populated dynamically -->
+      </div>
+    </section>
+
+    <!-- Charts -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div class="card rounded-xl p-5 lg:col-span-2">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-base font-semibold text-white">Rainfall & Wind Speed Telemetry</h2>
+          <select id="siteFilter"
+            class="bg-gray-900 border border-gray-700 text-xs text-gray-200 rounded-md px-2.5 py-1.5">
+            <option value="ALL">All Sites</option>
+            <option value="Site_Kaltim_Pit_A">Site_Kaltim_Pit_A</option>
+            <option value="Site_Sulawesi_Pit_B">Site_Sulawesi_Pit_B</option>
+            <option value="Site_Kalsel_Pit_C">Site_Kalsel_Pit_C</option>
+          </select>
+        </div>
+        <div class="h-64">
+          <canvas id="telemetryChart"></canvas>
+        </div>
+      </div>
+
+      <div class="card rounded-xl p-5">
+        <h2 class="text-base font-semibold text-white mb-4">Operational Status Distribution</h2>
+        <div class="h-64 flex items-center justify-center">
+          <canvas id="statusChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Data Log Table -->
+    <section class="card rounded-xl overflow-hidden">
+      <div class="p-5 border-b border-gray-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <h2 class="text-base font-semibold text-white">ETL Telemetry Log</h2>
+        <input id="searchInput" type="text" placeholder="Search site or status..."
+          class="bg-gray-900 border border-gray-700 text-sm text-gray-200 rounded-lg px-3 py-1.5 w-full sm:w-64 focus:outline-none focus:border-emerald-500" />
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-gray-900/80 text-xs uppercase text-gray-400 border-b border-gray-800">
+            <tr>
+              <th class="px-4 py-3">Time (WITA)</th>
+              <th class="px-4 py-3">Site Name</th>
+              <th class="px-4 py-3">Temp (°C)</th>
+              <th class="px-4 py-3">Humidity (%)</th>
+              <th class="px-4 py-3">Rain 1h (mm)</th>
+              <th class="px-4 py-3">Rain 24h (mm)</th>
+              <th class="px-4 py-3">Wind (km/h)</th>
+              <th class="px-4 py-3">Operational Status</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody" class="divide-y divide-gray-800 text-gray-300">
+            <!-- Populated dynamically -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const SITES = [
+      { site_name: "Site_Kaltim_Pit_A", lat: -0.5022, lon: 117.1536 },
+      { site_name: "Site_Sulawesi_Pit_B", lat: -2.5333, lon: 121.3500 },
+      { site_name: "Site_Kalsel_Pit_C", lat: -1.8919, lon: 115.8917 }
+    ];
+
+    const STALE_HOURS = 6;
+    const THUNDERSTORM_CODES = [95, 96, 99];
+    let records = [];
+    let telemetryChart = null;
+    let statusChart = null;
+
+    // Same rules as src/mining_weather_etl.py
+    function classifyStatus(rain1h, rain24h, wind, gust, visibility, code) {
+      if (THUNDERSTORM_CODES.includes(code)) return "STOP_OP - Thunderstorm / Lightning Risk";
+      if (rain1h >= 5) return "STOP_OP - Heavy Rain / Slippery";
+      if (rain1h >= 1) return "CAUTION - Light Rain / Wet Road";
+      if (rain24h >= 50) return "CAUTION - Saturated Ground";
+      if (wind >= 30 || (gust != null && gust >= 40)) return "CAUTION - High Wind Alert";
+      if (visibility != null && visibility < 1000) return "CAUTION - Low Visibility";
+      return "SAFE - Normal Operation";
+    }
+
+    const esc = v => String(v ?? "-").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+    const num = v => (v === "" || v == null || !Number.isFinite(Number(v))) ? null : Number(v);
+    const toDate = ts => new Date(ts + "Z");
+    const isStale = r => Date.now() - toDate(r.timestamp_utc) > STALE_HOURS * 3600e3;
+    const fmtWita = ts => toDate(ts).toLocaleString("id-ID", {
+      timeZone: "Asia/Makassar", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+
+    function getStatusBadge(status) {
+      if (status.startsWith("STOP_OP")) {
+        return `<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-red-500/20 text-red-400 border border-red-500/30">${esc(status)}</span>`;
+      }
+      if (status.startsWith("CAUTION")) {
+        return `<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-400 border border-amber-500/30">${esc(status)}</span>`;
+      }
+      return `<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">${esc(status)}</span>`;
+    }
+
+    // Dedup on site + timestamp; newest first
+    function mergeRecords(incoming) {
+      const map = new Map();
+      [...records, ...incoming].forEach(r => map.set(`${r.site_name}|${r.timestamp_utc}`, r));
+      records = [...map.values()].sort((a, b) => b.timestamp_utc.localeCompare(a.timestamp_utc));
+    }
+
+    function setSync(text) {
+      document.getElementById("lastUpdated").innerText = text;
+    }
+
+    async function fetchSite(site) {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${site.lat}&longitude=${site.lon}`
+        + "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,visibility,weather_code"
+        + "&hourly=precipitation&past_hours=24&forecast_hours=1&timezone=GMT";
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const { current: c, hourly: h } = await res.json();
+      const past = h.precipitation.filter((_, i) => h.time[i] <= c.time).slice(-24);
+      if (past.length < 24 || past.includes(null)
+          || [c.temperature_2m, c.relative_humidity_2m, c.wind_speed_10m].includes(null)) {
+        throw new Error("Incomplete data");
+      }
+      const rain1h = past[past.length - 1];
+      const rain24h = Number(past.reduce((a, b) => a + b, 0).toFixed(2));
+      return {
+        timestamp_utc: c.time,
+        ingested_at: new Date().toISOString().replace("T", " ").slice(0, 19),
+        site_name: site.site_name,
+        temperature_c: c.temperature_2m,
+        humidity_pct: c.relative_humidity_2m,
+        rain_mm: rain1h,
+        wind_speed_kmh: c.wind_speed_10m,
+        operational_status: classifyStatus(rain1h, rain24h, c.wind_speed_10m,
+          c.wind_gusts_10m, c.visibility, c.weather_code),
+        rain_24h_mm: rain24h,
+        wind_gust_kmh: c.wind_gusts_10m ?? null,
+        visibility_m: c.visibility ?? null,
+        weather_code: c.weather_code ?? null
+      };
+    }
+
+    async function fetchLiveOpenMeteo() {
+      const btn = document.getElementById("fetchLiveBtn");
+      btn.disabled = true;
+      btn.innerText = "Fetching...";
+      const results = await Promise.allSettled(SITES.map(fetchSite));
+      const ok = results.filter(r => r.status === "fulfilled").map(r => r.value);
+      mergeRecords(ok);
+      setSync(`Live API: ${ok.length}/${SITES.length} sites OK, ${new Date().toLocaleTimeString("id-ID")}`);
+      btn.disabled = false;
+      btn.innerText = "Fetch Live Open-Meteo API";
+      renderDashboard();
+    }
+
+    function parseCSV(text) {
+      const { data } = Papa.parse(text, { header: true, skipEmptyLines: true });
+      return data
+        .filter(r => r.site_name && !Number.isNaN(toDate(r.timestamp_utc).getTime()))
+        .map(r => ({
+          ...r,
+          temperature_c: num(r.temperature_c),
+          humidity_pct: num(r.humidity_pct),
+          rain_mm: num(r.rain_mm),
+          wind_speed_kmh: num(r.wind_speed_kmh),
+          rain_24h_mm: num(r.rain_24h_mm),
+          wind_gust_kmh: num(r.wind_gust_kmh),
+          visibility_m: num(r.visibility_m),
+          weather_code: num(r.weather_code),
+          operational_status: r.operational_status || "UNKNOWN"
+        }));
+    }
+
+    // On GitHub Pages (user.github.io/repo/) the raw URL is derived automatically.
+    function csvSources() {
+      const path = "data/mining_weather_history.csv";
+      const sources = [path];
+      const host = location.hostname;
+      if (host.endsWith(".github.io")) {
+        const user = host.split(".")[0];
+        const repo = location.pathname.split("/")[1] || host;
+        sources.unshift(`https://raw.githubusercontent.com/${user}/${repo}/HEAD/${path}`);
+      }
+      return sources;
+    }
+
+    async function init() {
+      for (const url of csvSources()) {
+        try {
+          const res = await fetch(url, { cache: "no-store" });
+          if (!res.ok) continue;
+          mergeRecords(parseCSV(await res.text()));
+          if (records.length) break;
+        } catch (err) {
+          console.warn("CSV not available:", url, err);
+        }
+      }
+      setSync(records.length ? `History CSV: ${records.length} rows` : "No history CSV");
+      renderDashboard();
+      const missingOrStale = SITES.some(s => {
+        const latest = records.find(r => r.site_name === s.site_name);
+        return !latest || isStale(latest);
+      });
+      if (missingOrStale) await fetchLiveOpenMeteo();
+    }
+
+    function exportCSV() {
+      if (!records.length) return;
+      const blob = new Blob([Papa.unparse(records, { escapeFormulae: true })], { type: "text/csv" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "mining_weather_history.csv";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+
+    function renderDashboard() {
+      const filterSite = document.getElementById("siteFilter").value;
+      const query = document.getElementById("searchInput").value.toLowerCase();
+      const filtered = records.filter(r =>
+        (filterSite === "ALL" || r.site_name === filterSite) &&
+        (!query || `${r.site_name} ${r.operational_status}`.toLowerCase().includes(query)));
+
+      let safeCount = 0;
+      document.getElementById("siteCards").innerHTML = SITES.map(site => {
+        const latest = records.find(r => r.site_name === site.site_name);
+        if (!latest) {
+          return `<div class="card rounded-xl p-5"><p class="text-sm font-semibold text-white">${site.site_name}</p><p class="text-xs text-gray-500 mt-2">No data loaded</p></div>`;
+        }
+        const stale = isStale(latest);
+        if (!stale && latest.operational_status.startsWith("SAFE")) safeCount++;
+        const cell = (label, value) => `<div><span class="text-gray-400 block">${label}</span><span class="font-semibold text-gray-200">${value}</span></div>`;
+        return `
+          <div class="card rounded-xl p-5 flex flex-col justify-between gap-3">
+            <div class="flex items-start justify-between">
+              <div>
+                <h3 class="font-semibold text-white">${site.site_name}</h3>
+                <p class="text-xs text-gray-400">${fmtWita(latest.timestamp_utc)} WITA</p>
+              </div>
+              <span class="text-xl font-bold text-white">${esc(latest.temperature_c)}°C</span>
+            </div>
+            <div>${stale ? getStatusBadge("CAUTION - STALE DATA, verify on site") : getStatusBadge(latest.operational_status)}</div>
+            <div class="grid grid-cols-3 gap-2 pt-3 border-t border-gray-800 text-xs">
+              ${cell("Rain 1h", esc(latest.rain_mm) + " mm")}
+              ${cell("Rain 24h", esc(latest.rain_24h_mm) + " mm")}
+              ${cell("Wind", esc(latest.wind_speed_kmh) + " km/h")}
+            </div>
+          </div>`;
+      }).join("");
+
+      const values = key => filtered.map(r => r[key]).filter(v => v != null);
+      const rains = values("rain_mm");
+      const winds = values("wind_speed_kmh");
+      document.getElementById("kpiReadiness").innerText = `${safeCount} / ${SITES.length}`;
+      document.getElementById("kpiAvgRain").innerText =
+        `${rains.length ? (rains.reduce((a, b) => a + b, 0) / rains.length).toFixed(2) : "0.0"} mm`;
+      document.getElementById("kpiMaxWind").innerText =
+        `${winds.length ? Math.max(...winds).toFixed(1) : "0.0"} km/h`;
+      document.getElementById("kpiTotalRecords").innerText = filtered.length;
+
+      document.getElementById("tableBody").innerHTML = filtered.slice(0, 50).map(r => `
+        <tr class="hover:bg-gray-800/40">
+          <td class="px-4 py-3 font-mono text-xs">${fmtWita(r.timestamp_utc)}</td>
+          <td class="px-4 py-3 font-medium text-white">${esc(r.site_name)}</td>
+          ${["temperature_c", "humidity_pct", "rain_mm", "rain_24h_mm", "wind_speed_kmh"]
+            .map(k => `<td class="px-4 py-3">${esc(r[k])}</td>`).join("")}
+          <td class="px-4 py-3">${getStatusBadge(r.operational_status)}</td>
+        </tr>`).join("")
+        || `<tr><td colspan="8" class="px-4 py-6 text-center text-gray-500">No records found.</td></tr>`;
+
+      // One point per hour; with "All Sites" show the worst value across sites
+      const buckets = new Map();
+      [...filtered].reverse().forEach(r => {
+        const hour = r.timestamp_utc.slice(0, 13) + ":00";
+        const b = buckets.get(hour) || { rain: 0, wind: 0 };
+        b.rain = Math.max(b.rain, r.rain_mm ?? 0);
+        b.wind = Math.max(b.wind, r.wind_speed_kmh ?? 0);
+        buckets.set(hour, b);
+      });
+      const points = [...buckets].slice(-48);
+      const suffix = filterSite === "ALL" ? " max all sites" : "";
+      const lineData = {
+        labels: points.map(([t]) => fmtWita(t)),
+        datasets: [
+          { label: `Rain mm${suffix}`, data: points.map(([, b]) => b.rain), borderColor: "#38bdf8", backgroundColor: "rgba(56,189,248,0.15)", tension: 0.3, fill: true, yAxisID: "y" },
+          { label: `Wind km/h${suffix}`, data: points.map(([, b]) => b.wind), borderColor: "#f59e0b", tension: 0.3, yAxisID: "y1" }
+        ]
+      };
+      const counts = ["SAFE", "CAUTION", "STOP_OP"].map(p => filtered.filter(r => r.operational_status.startsWith(p)).length);
+
+      // Update existing charts instead of destroying on every keystroke
+      if (telemetryChart) {
+        telemetryChart.data = lineData;
+        telemetryChart.update("none");
+        statusChart.data.datasets[0].data = counts;
+        statusChart.update("none");
+        return;
+      }
+      const axis = extra => ({ beginAtZero: true, ticks: { color: "#94a3b8" }, grid: { color: "#1f2937" }, ...extra });
+      telemetryChart = new Chart(document.getElementById("telemetryChart"), {
+        type: "line",
+        data: lineData,
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: "#cbd5e1" } } },
+          scales: {
+            x: axis({ ticks: { color: "#94a3b8", maxRotation: 45 } }),
+            y: axis({ suggestedMax: 5 }),
+            y1: axis({ position: "right", suggestedMax: 30, grid: { drawOnChartArea: false } })
+          }
+        }
+      });
+      statusChart = new Chart(document.getElementById("statusChart"), {
+        type: "doughnut",
+        data: {
+          labels: ["SAFE", "CAUTION", "STOP_OP"],
+          datasets: [{ data: counts, backgroundColor: ["#10b981", "#f59e0b", "#ef4444"], borderColor: "#111827", borderWidth: 2 }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: "bottom", labels: { color: "#cbd5e1" } } }
+        }
+      });
+    }
+
+    document.getElementById("fetchLiveBtn").addEventListener("click", fetchLiveOpenMeteo);
+    document.getElementById("csvUpload").addEventListener("change", e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        records = [];
+        mergeRecords(parseCSV(ev.target.result));
+        setSync(`Loaded from upload (${records.length} rows)`);
+        renderDashboard();
+      };
+      reader.readAsText(file);
+    });
+    document.getElementById("exportCsvBtn").addEventListener("click", exportCSV);
+    document.getElementById("siteFilter").addEventListener("change", renderDashboard);
+    document.getElementById("searchInput").addEventListener("input", renderDashboard);
+
+    // History CSV first, live API if missing or stale
+    init();
+  </script>
+</body>
+</html>

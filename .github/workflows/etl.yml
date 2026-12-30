@@ -1,0 +1,38 @@
+name: Mining Weather ETL
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"   # UTC. 00:17 UTC = 07:17 WIB = 08:17 WITA
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mining-etl
+  cancel-in-progress: false
+
+jobs:
+  etl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python src/mining_weather_etl.py
+      - name: Commit and push data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/mining_weather_history.csv
+          if git diff --cached --quiet; then
+            echo "No new data"
+            exit 0
+          fi
+          git commit -m "data: weather update $(date -u +'%Y-%m-%d %H:%M UTC')"
+          git pull --rebase
+          git push
