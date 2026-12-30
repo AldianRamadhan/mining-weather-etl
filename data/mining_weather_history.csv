@@ -16,3 +16,6 @@ timestamp_utc,ingested_at,site_name,temperature_c,humidity_pct,rain_mm,wind_spee
 2026-12-30T07:30,2026-12-30 07:38:49,Site_Kalsel_Pit_C,27.2,96,1.6,1.3,CAUTION - Light Rain / Wet Road,7.9,11.9,2900.0,55
 2026-12-30T07:30,2026-12-30 07:38:49,Site_Kaltim_Pit_A,29.4,76,0.8,13.8,SAFE - Normal Operation,9.4,29.2,5840.0,53
 2026-12-30T07:30,2026-12-30 07:38:49,Site_Sulawesi_Pit_B,26.0,90,0.3,4.2,SAFE - Normal Operation,8.0,16.9,4940.0,53
+2026-12-30T16:45,2026-12-30 16:58:27,Site_Kalsel_Pit_C,25.3,99,0.0,3.1,CAUTION - Low Visibility,8.7,5.0,280.0,45
+2026-12-30T16:45,2026-12-30 16:58:27,Site_Kaltim_Pit_A,26.0,95,0.0,6.0,SAFE - Normal Operation,10.3,9.7,22880.0,3
+2026-12-30T16:45,2026-12-30 16:58:27,Site_Sulawesi_Pit_B,23.5,96,0.1,2.0,SAFE - Normal Operation,17.8,7.9,11920.0,51
